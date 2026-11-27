@@ -176,7 +176,7 @@
    ============================================================ */
 
 // ---- Configuración ---------------------------------------- //
-const MODEL_URL   = "https://teachablemachine.withgoogle.com/models/7bs3S1jWG/";
+const MODEL_URL   = "https://teachablemachine.withgoogle.com/models/t0bPRPENK/";
 const UMBRAL      = 0.85;   // 85 % confianza mínima
 const LATENCIA_MS = 500;    // ms estables antes de actuar
 const API_BASE    = "http://localhost:8080";
@@ -187,6 +187,11 @@ let webcam      = null;
 let rafId       = null;
 let cargando    = false;
 let iniciado    = false;
+
+// ---- Helpers de detección de clase (compatibles con ambos modelos) ---- //
+function esPlay(c)   { return c.includes("play") || c.includes("pley"); }
+function esPausa(c)  { return c.includes("pausa") || c.includes("pause"); }
+function esNeutro(c) { return c.includes("neutro") || c.includes("neutral") || c.includes("background"); }
 
 // Control de latencia (debounce)
 let gestoPendiente  = null;   // clase detectada
@@ -277,7 +282,7 @@ async function predecir() {
 
   // ---- Reglas de reconocimiento (con latencia) ---- //
   if (top.probability >= UMBRAL) {
-    if (claseLower.includes("play") || claseLower.includes("pausa")) {
+    if (esPlay(claseLower) || esPausa(claseLower)) {
       if (gestoPendiente !== claseLower) {
         // Nuevo gesto: reiniciar timer
         clearTimeout(timerGesto);
@@ -308,14 +313,14 @@ function cancelarGestoPendiente() {
 async function ejecutarGesto(clase, prob) {
   gestoPendiente = null; // reset para permitir nuevo ciclo
 
-  if (clase.includes("play")) {
+  if (esPlay(clase)) {
     if (audio.paused) {
       await audio.play().catch(e => console.warn("audio.play():", e));
       eqAnim.classList.remove("paused");
       console.log(`▶ PLAY (${(prob * 100).toFixed(1)} %)`);
       await notificarServidor("play", prob);
     }
-  } else if (clase.includes("pausa")) {
+  } else if (esPausa(clase)) {
     if (!audio.paused) {
       audio.pause();
       eqAnim.classList.add("paused");
@@ -335,8 +340,8 @@ function iniciarBarras() {
   // Mapeo de clase → color CSS
   const colorMap = (name) => {
     const n = name.toLowerCase();
-    if (n.includes("play"))   return "play";
-    if (n.includes("pausa") || n.includes("pause")) return "pausa";
+    if (esPlay(n))   return "play";
+    if (esPausa(n))  return "pausa";
     return "neutro";
   };
 
@@ -367,9 +372,9 @@ const ICONOS = { play: "✋", pausa: "✊", neutro: "🤚" };
 
 function actualizarBadge(clase, prob) {
   badge.className = "gesture-badge";
-  if (clase.includes("play"))  { badge.classList.add("play");  badgeIcon.textContent = ICONOS.play;  }
-  else if (clase.includes("pausa")) { badge.classList.add("pausa"); badgeIcon.textContent = ICONOS.pausa; }
-  else                         { badge.classList.add("neutro"); badgeIcon.textContent = ICONOS.neutro; }
+  if (esPlay(clase))  { badge.classList.add("play");   badgeIcon.textContent = ICONOS.play;  }
+  else if (esPausa(clase)) { badge.classList.add("pausa"); badgeIcon.textContent = ICONOS.pausa; }
+  else                { badge.classList.add("neutro"); badgeIcon.textContent = ICONOS.neutro; }
 
   const nombre = model ? model.getClassLabels().find(l => l.toLowerCase() === clase) || clase : clase;
   badgeLabel.textContent = `${nombre} · ${(prob * 100).toFixed(0)} %`;
