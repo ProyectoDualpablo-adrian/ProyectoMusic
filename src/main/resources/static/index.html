@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GesturePlayer · NUI Music Player</title>
+  <link rel="stylesheet" href="styles.css" />
+
+  <!-- TensorFlow.js + Teachable Machine Image (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+</head>
+<body>
+
+<!-- ══════════════════ HEADER ══════════════════ -->
+<header>
+  <span class="header-icon">🎵</span>
+  <div>
+    <h1>GesturePlayer · NUI</h1>
+    <p>Reproductor de música controlado por gestos — TensorFlow.js + Java HttpServer</p>
+  </div>
+</header>
+
+<!-- ══════════════════ LAYOUT PRINCIPAL ══════════════════ -->
+<div class="layout">
+
+  <!-- ━━━━━━ PANEL IZQUIERDO ━━━━━━ -->
+  <div class="main-panel">
+
+    <!-- Tarjeta: cámara web -->
+    <div class="card">
+      <p class="card-title">📷 Cámara en directo</p>
+
+      <div class="camera-wrap">
+        <!-- Contenedor donde Teachable Machine inyecta el canvas -->
+        <div id="webcam-container"></div>
+
+        <!-- Overlay antes de iniciar -->
+        <div class="camera-overlay" id="camera-overlay">
+          <span class="icon">🎥</span>
+          <span>Pulsa <strong>"Iniciar Cámara"</strong> para activar</span>
+        </div>
+
+        <!-- Badge gesto activo -->
+        <div class="gesture-badge neutro" id="gesture-badge">
+          <span id="gesture-icon">🤚</span>
+          <span id="gesture-label">Esperando…</span>
+        </div>
+
+        <!-- Indicador LIVE -->
+        <div class="live-dot" id="live-dot">
+          <span></span>LIVE
+        </div>
+      </div>
+
+      <!-- Botón iniciar -->
+      <div style="display:flex; justify-content:center; margin-top:16px;">
+        <button class="btn-start" id="btn-start" onclick="iniciarCamaraYModelo()">
+          <span>▶</span> Iniciar Cámara y Modelo
+        </button>
+      </div>
+    </div>
+
+    <!-- Tarjeta: barras de confianza -->
+    <div class="card">
+      <p class="card-title">📊 Confianza del modelo</p>
+      <div class="confidence-bars" id="confidence-bars">
+
+        <div class="bar-row">
+          <div class="bar-label">
+            <span class="name" id="label-0">—</span>
+            <span class="value" id="pct-0">0 %</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="fill-0"></div></div>
+        </div>
+
+        <div class="bar-row">
+          <div class="bar-label">
+            <span class="name" id="label-1">—</span>
+            <span class="value" id="pct-1">0 %</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="fill-1"></div></div>
+        </div>
+
+        <div class="bar-row">
+          <div class="bar-label">
+            <span class="name" id="label-2">—</span>
+            <span class="value" id="pct-2">0 %</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="fill-2"></div></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Tarjeta: reproductor de audio -->
+    <div class="card audio-card">
+      <p class="card-title">🎧 Reproductor</p>
+
+      <div class="audio-info">
+        <div class="album-art">🎶</div>
+        <div class="track-meta">
+          <div class="track-name" id="track-name">Pista de prueba</div>
+          <div class="track-artist" id="track-artist">GesturePlayer Demo</div>
+          <!-- Animación ecualizador -->
+          <div class="playing-anim paused" id="eq-anim">
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Elemento audio -->
+      <audio id="audio-player" controls preload="auto">
+        <!--
+          Pista de prueba libre de derechos (Wikimedia).
+          Se puede reemplazar con tu propio MP3 o subir uno debajo.
+        -->
+        <source src="https://upload.wikimedia.org/wikipedia/commons/transcoded/8/8e/Handel_-_Messiah_-_01_Overture_%28Ed._Cooperman%29.ogg/Handel_-_Messiah_-_01_Overture_%28Ed._Cooperman%29.ogg.mp3" type="audio/mpeg" />
+        <source src="https://upload.wikimedia.org/wikipedia/commons/8/8e/Handel_-_Messiah_-_01_Overture_%28Ed._Cooperman%29.ogg" type="audio/ogg" />
+        Tu navegador no soporta audio HTML5.
+      </audio>
+
+      <!-- Subir MP3 local -->
+      <div class="upload-row">
+        <label class="upload-label" for="file-upload">
+          📂 Subir MP3 local
+        </label>
+        <input type="file" id="file-upload" accept=".mp3,audio/*" onchange="cargarAudioLocal(this)" />
+        <span class="upload-name" id="upload-name">Sin archivo</span>
+      </div>
+    </div>
+
+  </div><!-- /main-panel -->
+
+  <!-- ━━━━━━ PANEL LATERAL (historial) ━━━━━━ -->
+  <aside class="side-panel">
+    <div class="card history-card">
+      <p class="card-title">📋 Historial del servidor Java</p>
+
+      <div class="history-list" id="history-list">
+        <div class="history-empty" id="history-empty">
+          <span class="he-icon">🕐</span>
+          Los eventos registrados por el servidor Java aparecerán aquí.
+        </div>
+      </div>
+
+      <button class="btn-clear" onclick="limpiarHistorialUI()">🗑 Limpiar historial local</button>
+    </div>
+  </aside>
+
+</div><!-- /layout -->
+
+<!-- ══════════════════ STATUS BAR ══════════════════ -->
+<footer class="status-bar">
+  <span class="status-item">
+    <span class="status-dot" id="dot-server"></span>
+    <span id="txt-server">Servidor Java: comprobando…</span>
+  </span>
+  <span class="status-item">
+    <span class="status-dot" id="dot-model"></span>
+    <span id="txt-model">Modelo: no cargado</span>
+  </span>
+  <span class="status-item">
+    <span class="status-dot" id="dot-cam"></span>
+    <span id="txt-cam">Cámara: inactiva</span>
+  </span>
+  <span class="status-item" id="status-umbral">
+    Umbral: 85 % · Latencia: 500 ms
+  </span>
+</footer>
+
+<!-- ══════════════════ JAVASCRIPT ══════════════════ -->
+<script>
+/* ============================================================
+   GesturePlayer · Lógica NUI
+   ============================================================ */
+
+// ---- Configuración ---------------------------------------- //
+const MODEL_URL   = "https://teachablemachine.withgoogle.com/models/7bs3S1jWG/";
+const UMBRAL      = 0.85;   // 85 % confianza mínima
+const LATENCIA_MS = 500;    // ms estables antes de actuar
+const API_BASE    = "http://localhost:8080";
+
+// ---- Estado global ---------------------------------------- //
+let model       = null;
+let webcam      = null;
+let rafId       = null;
+let cargando    = false;
+let iniciado    = false;
+
+// Control de latencia (debounce)
+let gestoPendiente  = null;   // clase detectada
+let timerGesto      = null;   // setTimeout
+
+// ---- Referencias DOM -------------------------------------- //
+const audio      = document.getElementById("audio-player");
+const eqAnim     = document.getElementById("eq-anim");
+const overlay    = document.getElementById("camera-overlay");
+const liveDot    = document.getElementById("live-dot");
+const btnStart   = document.getElementById("btn-start");
+const badge      = document.getElementById("gesture-badge");
+const badgeLabel = document.getElementById("gesture-label");
+const badgeIcon  = document.getElementById("gesture-icon");
+const histList   = document.getElementById("history-list");
+const histEmpty  = document.getElementById("history-empty");
+
+// ================================================================ //
+//  INICIAR CÁMARA Y MODELO
+// ================================================================ //
+async function iniciarCamaraYModelo() {
+  if (cargando || iniciado) return;
+  cargando = true;
+  btnStart.disabled = true;
+  btnStart.textContent = "⏳ Cargando modelo…";
+
+  try {
+    // 1) Cargar modelo Teachable Machine
+    const modelURL    = MODEL_URL + "model.json";
+    const metadataURL = MODEL_URL + "metadata.json";
+    model = await tmImage.load(modelURL, metadataURL);
+
+    setEstadoModelo(true);
+
+    // 2) Iniciar webcam (flip=true para espejo natural)
+    const flip = true;
+    webcam = new tmImage.Webcam(400, 300, flip);
+    await webcam.setup();
+    await webcam.play();
+
+    document.getElementById("webcam-container").appendChild(webcam.canvas);
+
+    // Ocultar overlay + mostrar LIVE
+    overlay.classList.add("hidden");
+    liveDot.classList.add("visible");
+
+    setEstadoCamara(true);
+
+    // 3) Iniciar nombres de etiquetas en barras
+    iniciarBarras();
+
+    // 4) Bucle de predicción
+    iniciado = true;
+    btnStart.textContent = "✅ Activo";
+    loop();
+
+    // 5) Polling del historial Java
+    setInterval(actualizarHistorial, 3000);
+
+  } catch (err) {
+    console.error("Error al iniciar:", err);
+    alert("❌ Error al cargar el modelo o la cámara:\n" + err.message);
+    btnStart.disabled = false;
+    btnStart.innerHTML = "<span>▶</span> Iniciar Cámara y Modelo";
+    cargando = false;
+  }
+}
+
+// ================================================================ //
+//  BUCLE DE PREDICCIÓN
+// ================================================================ //
+async function loop() {
+  webcam.update();
+  await predecir();
+  rafId = window.requestAnimationFrame(loop);
+}
+
+async function predecir() {
+  const predicciones = await model.predict(webcam.canvas);
+  actualizarBarras(predicciones);
+
+  // Encontrar la clase con mayor confianza
+  let top = predicciones.reduce((a, b) => a.probability > b.probability ? a : b);
+  const claseLower = top.className.toLowerCase();
+
+  // Actualizar badge
+  actualizarBadge(claseLower, top.probability);
+
+  // ---- Reglas de reconocimiento (con latencia) ---- //
+  if (top.probability >= UMBRAL) {
+    if (claseLower.includes("play") || claseLower.includes("pausa")) {
+      if (gestoPendiente !== claseLower) {
+        // Nuevo gesto: reiniciar timer
+        clearTimeout(timerGesto);
+        gestoPendiente = claseLower;
+        timerGesto = setTimeout(() => ejecutarGesto(claseLower, top.probability), LATENCIA_MS);
+      }
+      // Si es el mismo gesto, el timer sigue corriendo
+    } else {
+      // Gesto neutro o desconocido con alta confianza → cancelar
+      cancelarGestoPendiente();
+    }
+  } else {
+    // Confianza insuficiente → cancelar
+    cancelarGestoPendiente();
+  }
+}
+
+function cancelarGestoPendiente() {
+  if (gestoPendiente !== null) {
+    clearTimeout(timerGesto);
+    gestoPendiente = null;
+  }
+}
+
+// ================================================================ //
+//  EJECUTAR GESTO (después de la latencia)
+// ================================================================ //
+async function ejecutarGesto(clase, prob) {
+  gestoPendiente = null; // reset para permitir nuevo ciclo
+
+  if (clase.includes("play")) {
+    if (audio.paused) {
+      await audio.play().catch(e => console.warn("audio.play():", e));
+      eqAnim.classList.remove("paused");
+      console.log(`▶ PLAY (${(prob * 100).toFixed(1)} %)`);
+      await notificarServidor("play", prob);
+    }
+  } else if (clase.includes("pausa")) {
+    if (!audio.paused) {
+      audio.pause();
+      eqAnim.classList.add("paused");
+      console.log(`⏸ PAUSA (${(prob * 100).toFixed(1)} %)`);
+      await notificarServidor("pausa", prob);
+    }
+  }
+}
+
+// ================================================================ //
+//  BARRAS DE CONFIANZA
+// ================================================================ //
+function iniciarBarras() {
+  if (!model) return;
+  const clases = model.getClassLabels();
+
+  // Mapeo de clase → color CSS
+  const colorMap = (name) => {
+    const n = name.toLowerCase();
+    if (n.includes("play"))   return "play";
+    if (n.includes("pausa") || n.includes("pause")) return "pausa";
+    return "neutro";
+  };
+
+  for (let i = 0; i < 3; i++) {
+    const lbl  = document.getElementById(`label-${i}`);
+    const fill = document.getElementById(`fill-${i}`);
+    if (lbl && clases[i]) {
+      lbl.textContent = clases[i];
+      fill.classList.add(colorMap(clases[i]));
+    }
+  }
+}
+
+function actualizarBarras(preds) {
+  preds.forEach((p, i) => {
+    const pct  = (p.probability * 100).toFixed(1);
+    const pctEl = document.getElementById(`pct-${i}`);
+    const fill  = document.getElementById(`fill-${i}`);
+    if (pctEl) pctEl.textContent = pct + " %";
+    if (fill)  fill.style.width  = pct + "%";
+  });
+}
+
+// ================================================================ //
+//  BADGE DE GESTO
+// ================================================================ //
+const ICONOS = { play: "✋", pausa: "✊", neutro: "🤚" };
+
+function actualizarBadge(clase, prob) {
+  badge.className = "gesture-badge";
+  if (clase.includes("play"))  { badge.classList.add("play");  badgeIcon.textContent = ICONOS.play;  }
+  else if (clase.includes("pausa")) { badge.classList.add("pausa"); badgeIcon.textContent = ICONOS.pausa; }
+  else                         { badge.classList.add("neutro"); badgeIcon.textContent = ICONOS.neutro; }
+
+  const nombre = model ? model.getClassLabels().find(l => l.toLowerCase() === clase) || clase : clase;
+  badgeLabel.textContent = `${nombre} · ${(prob * 100).toFixed(0)} %`;
+}
+
+// ================================================================ //
+//  COMUNICACIÓN CON EL SERVIDOR JAVA
+// ================================================================ //
+async function notificarServidor(gesto, prob) {
+  try {
+    const res = await fetch(API_BASE + "/api/evento", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gesto, confianza: prob.toFixed(4) })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      agregarAlHistorialUI(data.entrada, gesto);
+    }
+  } catch (err) {
+    console.warn("No se pudo conectar con el servidor Java:", err.message);
+  }
+}
+
+async function actualizarHistorial() {
+  try {
+    const res = await fetch(API_BASE + "/api/historial");
+    if (!res.ok) return;
+    const items = await res.json();
+    renderizarHistorial(items);
+  } catch (_) { /* servidor no disponible */ }
+}
+
+function renderizarHistorial(items) {
+  if (!items || items.length === 0) return;
+  histEmpty.style.display = "none";
+
+  // Solo añadir las nuevas entradas
+  const actuales = histList.querySelectorAll(".history-item").length;
+  for (let i = actuales; i < items.length; i++) {
+    agregarAlHistorialUI(items[i], detectarTipo(items[i]));
+  }
+}
+
+function detectarTipo(entrada) {
+  const e = entrada.toLowerCase();
+  if (e.includes("play"))  return "play";
+  if (e.includes("pausa")) return "pausa";
+  return "";
+}
+
+function agregarAlHistorialUI(entrada, tipo) {
+  histEmpty.style.display = "none";
+  const partes   = entrada.split("|");
+  const tiempo   = partes[0]?.trim() || "";
+  const gesto    = partes[1]?.trim() || entrada;
+  const confianza = partes[2]?.trim() || "";
+
+  const item = document.createElement("div");
+  item.className = `history-item ${tipo}`;
+  item.innerHTML = `
+    <span class="hi-time">${tiempo}</span>
+    <span class="hi-gesto">${gesto}</span>
+    <span class="hi-conf">${confianza}</span>
+  `;
+  histList.prepend(item);
+}
+
+function limpiarHistorialUI() {
+  const items = histList.querySelectorAll(".history-item");
+  items.forEach(el => el.remove());
+  histEmpty.style.display = "block";
+}
+
+// ================================================================ //
+//  CARGAR AUDIO LOCAL (.mp3)
+// ================================================================ //
+function cargarAudioLocal(input) {
+  if (!input.files.length) return;
+  const file  = input.files[0];
+  const url   = URL.createObjectURL(file);
+  audio.src   = url;
+  audio.load();
+  document.getElementById("track-name").textContent   = file.name.replace(/\.mp3$/i, "");
+  document.getElementById("track-artist").textContent = "Archivo local";
+  document.getElementById("upload-name").textContent  = file.name;
+}
+
+// ================================================================ //
+//  ECUALIZADOR: sincronizar con estado del audio
+// ================================================================ //
+audio.addEventListener("play",  () => eqAnim.classList.remove("paused"));
+audio.addEventListener("pause", () => eqAnim.classList.add("paused"));
+
+// ================================================================ //
+//  STATUS BAR
+// ================================================================ //
+function setEstadoModelo(ok) {
+  document.getElementById("dot-model").className = "status-dot " + (ok ? "ok" : "warning");
+  document.getElementById("txt-model").textContent = ok ? "Modelo: cargado ✓" : "Modelo: error";
+}
+
+function setEstadoCamara(ok) {
+  document.getElementById("dot-cam").className = "status-dot " + (ok ? "ok" : "");
+  document.getElementById("txt-cam").textContent = ok ? "Cámara: activa ✓" : "Cámara: inactiva";
+}
+
+async function comprobarServidor() {
+  try {
+    const res = await fetch(API_BASE + "/api/historial", { signal: AbortSignal.timeout(2000) });
+    const ok = res.ok;
+    document.getElementById("dot-server").className = "status-dot " + (ok ? "ok" : "warning");
+    document.getElementById("txt-server").textContent = ok
+      ? "Servidor Java: activo ✓"
+      : "Servidor Java: error " + res.status;
+  } catch (_) {
+    document.getElementById("dot-server").className = "status-dot warning";
+    document.getElementById("txt-server").textContent = "Servidor Java: no disponible";
+  }
+}
+
+// Comprobar servidor al cargar y cada 10 s
+comprobarServidor();
+setInterval(comprobarServidor, 10000);
+</script>
+
+</body>
+</html>
