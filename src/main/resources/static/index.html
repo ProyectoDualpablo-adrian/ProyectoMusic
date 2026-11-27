@@ -247,32 +247,40 @@ async function iniciarCamaraYModelo() {
   btnStart.disabled = true;
   btnStart.textContent = "⏳ Cargando modelo…";
 
+  // 1) DESBLOQUEAR AUDIO síncronamente en el click (sin await bloqueante, clave en móviles)
   try {
-    // 1) Cargar modelo Teachable Machine
+    audio.muted = true;
+    const p = audio.play();
+    if (p !== undefined) {
+      p.then(() => {
+        audio.pause();
+        audio.muted = false;
+        audio.currentTime = 0;
+      }).catch(() => {
+        audio.muted = false;
+      });
+    }
+  } catch (_) {
+    audio.muted = false;
+  }
+
+  try {
+    // 2) Cargar modelo Teachable Machine
     const modelURL    = MODEL_URL + "model.json";
     const metadataURL = MODEL_URL + "metadata.json";
     model = await tmImage.load(modelURL, metadataURL);
 
     setEstadoModelo(true);
 
-    // 2) DESBLOQUEAR AUDIO (política autoplay del navegador)
-    // Chrome bloquea audio.play() si no hubo interacción previa.
-    // Al estar dentro de un click del usuario (btn-start), este unlock funciona.
-    try {
-      audio.muted = true;
-      await audio.play();
-      audio.pause();
-      audio.muted = false;
-      audio.currentTime = 0;
-      debug("—", 0, "Audio desbloqueado correctamente ✓", "#3ecf8e");
-    } catch(e) {
-      debug("—", 0, "ADVERTENCIA: audio no desbloqueado. Pulsa play manual primero.", "#f97316");
-    }
-
-    // 2) Iniciar webcam (flip=true para espejo natural)
+    // 3) Iniciar webcam (facingMode: "user" para cámara frontal en móvil)
+    btnStart.textContent = "📷 Abriendo cámara…";
     const flip = true;
     webcam = new tmImage.Webcam(400, 300, flip);
-    await webcam.setup();
+    try {
+      await webcam.setup({ facingMode: "user" });
+    } catch (_) {
+      await webcam.setup();
+    }
     await webcam.play();
 
     document.getElementById("webcam-container").appendChild(webcam.canvas);
@@ -283,20 +291,22 @@ async function iniciarCamaraYModelo() {
 
     setEstadoCamara(true);
 
-    // 3) Iniciar nombres de etiquetas en barras
+    // 4) Iniciar nombres de etiquetas en barras
     iniciarBarras();
 
-    // 4) Bucle de predicción
+    // 5) Bucle de predicción
     iniciado = true;
     btnStart.textContent = "✅ Activo";
+    debug("—", 0, "Cámara y modelo listos ✓", "#3ecf8e");
     loop();
 
-    // 5) Polling del historial Java
+    // 6) Polling del historial Java
     setInterval(actualizarHistorial, 3000);
 
   } catch (err) {
     console.error("Error al iniciar:", err);
-    alert("❌ Error al cargar el modelo o la cámara:\n" + err.message);
+    debug("—", 0, "ERROR: " + err.name + " - " + err.message, "#ef4444");
+    alert("❌ Error al cargar el modelo o la cámara:\n" + err.name + ": " + err.message);
     btnStart.disabled = false;
     btnStart.innerHTML = "<span>▶</span> Iniciar Cámara y Modelo";
     cargando = false;
